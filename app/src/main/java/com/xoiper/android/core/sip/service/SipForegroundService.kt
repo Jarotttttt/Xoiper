@@ -1,9 +1,169 @@
 package com.xoiper.android.core.sip.service
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Binder
+import android.os.Build
 import android.os.IBinder
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import com.xoiper.android.core.data.repository.AccountPreferencesRepository
+import com.xoiper.android.core.data.repository.CallHistoryRepository
+import com.xoiper.android.core.database.XoiperDatabase
+import com.xoiper.android.core.sip.SipManager
+import com.xoiper.android.core.sip.model.AudioRoute
+import com.xoiper.android.core.sip.model.CallSessionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class SipForegroundService : Service() {
-    override fun onBind(intent: Intent?): IBinder? = null
+
+    private val binder = LocalBinder()
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
+
+    lateinit var sipManager: SipManager
+        private set
+
+    private lateinit var notificationHelper: CallNotificationHelper
+    private lateinit var proximityManager: ProximitySensorManager
+    private lateinit var accountPreferencesRepository: AccountPreferencesRepository
+
+    private var iterateJob: Job? = null
+
+    inner class LocalBinder : Binder() {
+        fun getService(): SipForegroundService = this@SipForegroundService
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+
+        notificationHelper = CallNotificationHelper(this)
+        proximityManager = ProximitySensorManager(this)
+
+        val database = XoiperDatabase.getInstance(this)
+        val historyRepo = CallHistoryRepository(database.callDao())
+        accountPreferencesRepository = AccountPreferencesRepository(this)
+
+        sipManager = SipManager(this, historyRepo, scope)
+
+        startForegroundService()
+        observeRegistrationState()
+        observeActiveCall()
+        startLinphoneIterator()
+        observeSavedAccount()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundService()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    private fun startForegroundService() {
+        val notification = notificationHelper.buildServiceNotification("Connecting...")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceCompat.startForeground(
+                this,
+                CallNotificationHelper.SERVICE_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            )
+        } else {
+            startForeground(CallNotificationHelper.SERVICE_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun observeRegistrationState() {
+        scope.launch {
+            sipManager.registrationState.collect { status ->
+                val notification = notificationHelper.buildServiceNotification(status.displayLabel)
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                notificationManager.notify(CallNotificationHelper.SERVICE_NOTIFICATION_ID, notification)
+            }
+        }
+    }
+
+    private fun observeActiveCall() {
+        scope.launch {
+            sipManager.activeCall.collect { callInfo ->
+                if (callInfo == null) {
+                    notificationHelper.cancelIncomingCallNotification()
+                    proximityManager.release()
+                    return@collect
+                }
+
+                when (callInfo.state) {
+                    CallSessionState.IncomingReceived -> {
+                        notificationHelper.showIncomingCallNotification(
+                            callInfo.remoteNumber,
+                            callInfo.remoteDisplayName
+                        )
+                    }
+                    CallSessionState.Connected -> {
+                        notificationHelper.cancelIncomingCallNotification()
+                        if (callInfo.audioRoute == AudioRoute.Earpiece) {
+                            proximityManager.acquire()
+                        } else {
+                            proximityManager.release()
+                        }
+                    }
+                    CallSessionState.Ending, CallSessionState.Released, CallSessionState.Error -> {
+                        notificationHelper.cancelIncomingCallNotification()
+                        proximityManager.release()
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    private fun observeSavedAccount() {
+        scope.launch {
+            accountPreferencesRepository.accountConfigFlow.collect { config ->
+                if (config.isValid()) {
+                    sipManager.registerAccount(config)
+                }
+            }
+        }
+    }
+
+    private fun startLinphoneIterator() {
+        iterateJob?.cancel()
+        iterateJob = scope.launch(Dispatchers.Default) {
+            while (isActive) {
+                delay(20)
+                sipManager.iterateCore()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        iterateJob?.cancel()
+        proximityManager.release()
+        sipManager.destroy()
+        instance = null
+        super.onDestroy()
+    }
+
+    companion object {
+        var instance: SipForegroundService? = null
+            private set
+
+        fun start(context: Context) {
+            val intent = Intent(context, SipForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
 }
