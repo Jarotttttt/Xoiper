@@ -115,7 +115,7 @@ private fun NeoBottomNavigationBar(
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Screen.bottomNavItems.forEach { screen ->
+        Screen.getBottomNavItems().forEach { screen ->
             val isSelected = currentRoute == screen.route
             val itemBg = if (isSelected) NeoColor.Warning else NeoColor.Surface
 

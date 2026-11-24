@@ -16,6 +16,6 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     object InCall : Screen("incall", "Call", Icons.Default.Call)
 
     companion object {
-        val bottomNavItems = listOf(Dialer, History, Contacts, Settings)
+        fun getBottomNavItems(): List<Screen> = listOf(Dialer, History, Contacts, Settings)
     }
 }
