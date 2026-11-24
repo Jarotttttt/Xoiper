@@ -6,7 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import com.xoiper.android.MainActivity
 import com.xoiper.android.R
@@ -16,6 +20,9 @@ class CallNotificationHelper(private val context: Context) {
 
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val vibrator =
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    private var ringtone: Ringtone? = null
 
     init {
         createChannels()
@@ -120,12 +127,52 @@ class CallNotificationHelper(private val context: Context) {
     }
 
     fun showIncomingCallNotification(remoteNumber: String, remoteName: String?) {
+        startRingtoneAndVibrate()
         val notification = buildIncomingCallNotification(remoteNumber, remoteName)
         notificationManager.notify(INCOMING_CALL_NOTIFICATION_ID, notification)
     }
 
     fun cancelIncomingCallNotification() {
+        stopRingtoneAndVibrate()
         notificationManager.cancel(INCOMING_CALL_NOTIFICATION_ID)
+    }
+
+    private fun startRingtoneAndVibrate() {
+        try {
+            if (ringtone == null) {
+                val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ringtone = RingtoneManager.getRingtone(context, ringtoneUri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ringtone?.isLooping = true
+                }
+            }
+            if (ringtone?.isPlaying == false) {
+                ringtone?.play()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0, 1000, 1000), 0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(longArrayOf(0, 1000, 1000), 0)
+            }
+        } catch (e: Exception) {
+            // Log audio/vibrate error safely
+        }
+    }
+
+    private fun stopRingtoneAndVibrate() {
+        try {
+            if (ringtone?.isPlaying == true) {
+                ringtone?.stop()
+            }
+            ringtone = null
+            vibrator?.cancel()
+        } catch (e: Exception) {
+            // Ignore stop errors
+        }
     }
 
     companion object {

@@ -56,8 +56,7 @@ fun InCallScreen(
 
     LaunchedEffect(uiState.callState) {
         if (uiState.callState == CallSessionState.Released ||
-            uiState.callState == CallSessionState.Ending ||
-            uiState.callState == CallSessionState.Idle
+            uiState.callState == CallSessionState.Ending
         ) {
             onCallEnded()
         }

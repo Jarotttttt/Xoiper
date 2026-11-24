@@ -35,6 +35,7 @@ class SipForegroundService : Service() {
     private lateinit var accountPreferencesRepository: AccountPreferencesRepository
 
     private var iterateJob: Job? = null
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
 
     inner class LocalBinder : Binder() {
         fun getService(): SipForegroundService = this@SipForegroundService
@@ -58,6 +59,25 @@ class SipForegroundService : Service() {
         observeActiveCall()
         startLinphoneIterator()
         observeSavedAccount()
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                sipManager.onNetworkChanged(isReachable = true)
+            }
+            override fun onLost(network: android.net.Network) {
+                sipManager.onNetworkChanged(isReachable = false)
+            }
+        }
+        networkCallback = callback
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.e("SipForegroundService", "Error registering network callback", e)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,8 +127,12 @@ class SipForegroundService : Service() {
                             callInfo.remoteDisplayName
                         )
                     }
-                    CallSessionState.Connected -> {
-                        notificationHelper.cancelIncomingCallNotification()
+                    CallSessionState.Connected,
+                    CallSessionState.OutgoingInit,
+                    CallSessionState.OutgoingRinging -> {
+                        if (callInfo.state != CallSessionState.IncomingReceived) {
+                            notificationHelper.cancelIncomingCallNotification()
+                        }
                         if (callInfo.audioRoute == AudioRoute.Earpiece) {
                             proximityManager.acquire()
                         } else {
@@ -137,7 +161,7 @@ class SipForegroundService : Service() {
 
     private fun startLinphoneIterator() {
         iterateJob?.cancel()
-        iterateJob = scope.launch(Dispatchers.Default) {
+        iterateJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
                 delay(20)
                 sipManager.iterateCore()
@@ -147,6 +171,10 @@ class SipForegroundService : Service() {
 
     override fun onDestroy() {
         iterateJob?.cancel()
+        networkCallback?.let {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            cm?.unregisterNetworkCallback(it)
+        }
         proximityManager.release()
         sipManager.destroy()
         instance = null

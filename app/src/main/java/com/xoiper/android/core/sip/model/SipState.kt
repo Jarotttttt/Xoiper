@@ -4,7 +4,9 @@ sealed class RegistrationStatus(val displayLabel: String) {
     object Unregistered : RegistrationStatus("● OFFLINE")
     data class Progress(val account: String) : RegistrationStatus("● CONNECTING...")
     data class Ok(val account: String) : RegistrationStatus("● $account")
-    data class Failed(val reason: String) : RegistrationStatus("● FAILED")
+    data class Failed(val reason: String) : RegistrationStatus(
+        if (reason.isNotBlank()) "● FAILED: $reason" else "● FAILED"
+    )
 
     val isRegistered: Boolean
         get() = this is Ok

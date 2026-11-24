@@ -55,6 +55,7 @@ class SipManager(
     private var currentCall: Call? = null
     private var durationTimerJob: Job? = null
     private var callDurationSeconds: Long = 0
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     init {
         initLinphoneCore()
@@ -277,23 +278,32 @@ class SipManager(
             Call.State.Resuming -> {
                 _activeCall.value = _activeCall.value?.copy(isHeld = false, state = CallSessionState.Connected)
             }
-            Call.State.End, Call.State.Released, Call.State.Error -> {
-                val callType = when {
-                    call.dir == Call.Dir.Outgoing -> CallType.OUTGOING
-                    callDurationSeconds > 0 -> CallType.INCOMING
-                    else -> CallType.MISSED
-                }
+            Call.State.End, Call.State.Error -> {
+                if (currentCall != null) {
+                    val callType = when {
+                        call.dir == Call.Dir.Outgoing -> CallType.OUTGOING
+                        callDurationSeconds > 0 -> CallType.INCOMING
+                        else -> CallType.MISSED
+                    }
 
-                scope.launch {
-                    callHistoryRepository?.logCall(
-                        remoteNumber = remoteNumber,
-                        remoteName = remoteDisplayName,
-                        durationSeconds = callDurationSeconds,
-                        type = callType
-                    )
-                }
+                    val duration = callDurationSeconds
+                    scope.launch {
+                        callHistoryRepository?.logCall(
+                            remoteNumber = remoteNumber,
+                            remoteName = remoteDisplayName,
+                            durationSeconds = duration,
+                            type = callType
+                        )
+                    }
 
-                hangupCall()
+                    hangupCall()
+                }
+            }
+            Call.State.Released -> {
+                currentCall = null
+                stopDurationTimer()
+                releaseAudioFocus()
+                _activeCall.value = null
             }
             else -> {}
         }
@@ -332,6 +342,7 @@ class SipManager(
                     }
                 }
                 .build()
+            audioFocusRequest = focusRequest
             audioManager.requestAudioFocus(focusRequest)
         } else {
             @Suppress("DEPRECATION")
@@ -348,8 +359,24 @@ class SipManager(
     }
 
     private fun releaseAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(null)
+        }
         audioManager.mode = AudioManager.MODE_NORMAL
         audioManager.isSpeakerphoneOn = false
+    }
+
+    fun onNetworkChanged(isReachable: Boolean) {
+        Log.d(tag, "Network changed: isReachable=$isReachable")
+        core?.setNetworkReachable(isReachable)
+        if (isReachable) {
+            core?.refreshRegisters()
+            core?.reloadSoundDevices()
+        }
     }
 
     fun iterateCore() {
