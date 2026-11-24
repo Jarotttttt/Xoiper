@@ -1,0 +1,10 @@
+<resources>
+    <color name="neo_background">#F5F2EB</color>
+    <color name="neo_surface">#FFFFFF</color>
+    <color name="neo_border">#121212</color>
+    <color name="neo_primary">#48E588</color>
+    <color name="neo_danger">#FF4D6D</color>
+    <color name="neo_warning">#FFD13B</color>
+    <color name="neo_cyan">#40D3F5</color>
+    <color name="neo_lilac">#C77DFF</color>
+</resources>
