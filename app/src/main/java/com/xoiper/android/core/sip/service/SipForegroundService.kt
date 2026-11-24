@@ -15,10 +15,14 @@ import com.xoiper.android.core.database.XoiperDatabase
 import com.xoiper.android.core.sip.SipManager
 import com.xoiper.android.core.sip.model.AudioRoute
 import com.xoiper.android.core.sip.model.CallSessionState
+import com.xoiper.android.core.sip.model.RegistrationStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -53,6 +57,7 @@ class SipForegroundService : Service() {
         accountPreferencesRepository = AccountPreferencesRepository(this)
 
         sipManager = SipManager(this, historyRepo, scope)
+        _sipManagerFlow.value = sipManager
 
         startForegroundService()
         observeRegistrationState()
@@ -104,6 +109,7 @@ class SipForegroundService : Service() {
     private fun observeRegistrationState() {
         scope.launch {
             sipManager.registrationState.collect { status ->
+                _registrationStatusFlow.value = status
                 val notification = notificationHelper.buildServiceNotification(status.displayLabel)
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 notificationManager.notify(CallNotificationHelper.SERVICE_NOTIFICATION_ID, notification)
@@ -177,13 +183,22 @@ class SipForegroundService : Service() {
         }
         proximityManager.release()
         sipManager.destroy()
+        _sipManagerFlow.value = null
         instance = null
         super.onDestroy()
     }
 
     companion object {
+        private val _sipManagerFlow = MutableStateFlow<SipManager?>(null)
+        val sipManagerFlow: StateFlow<SipManager?> = _sipManagerFlow.asStateFlow()
+
+        private val _registrationStatusFlow = MutableStateFlow<RegistrationStatus>(RegistrationStatus.Unregistered)
+        val registrationStatusFlow: StateFlow<RegistrationStatus> = _registrationStatusFlow.asStateFlow()
+
         var instance: SipForegroundService? = null
             private set
+
+        fun getSipManager(): SipManager? = instance?.sipManager ?: _sipManagerFlow.value
 
         fun start(context: Context) {
             val intent = Intent(context, SipForegroundService::class.java)

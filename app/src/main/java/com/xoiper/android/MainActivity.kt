@@ -12,7 +12,16 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
+import com.xoiper.android.core.data.repository.AccountPreferencesRepository
+import com.xoiper.android.core.designsystem.NeoColor
 import com.xoiper.android.core.designsystem.NeoTheme
 import com.xoiper.android.core.sip.service.SipForegroundService
 import com.xoiper.android.ui.navigation.AppNavigation
@@ -37,16 +46,31 @@ class MainActivity : ComponentActivity() {
         requestPermissions()
         requestBatteryOptimizationExemption()
 
-        val navigateTo = intent.getStringExtra("EXTRA_NAVIGATE_TO")
-        val startDestination = if (navigateTo == "incall") Screen.InCall.route else Screen.Dialer.route
-
         setContent {
             NeoTheme {
-                val navController = rememberNavController()
-                AppNavigation(
-                    navController = navController,
-                    startDestination = startDestination
-                )
+                val accountRepo = remember { AccountPreferencesRepository(applicationContext) }
+                val accountConfig by accountRepo.accountConfigFlow.collectAsState(initial = null)
+
+                if (accountConfig == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NeoColor.Background)
+                    )
+                } else {
+                    val navigateTo = intent.getStringExtra("EXTRA_NAVIGATE_TO")
+                    val startDestination = when {
+                        navigateTo == "incall" -> Screen.InCall.route
+                        !accountConfig!!.isValid() -> Screen.Onboarding.route
+                        else -> Screen.Dialer.route
+                    }
+
+                    val navController = rememberNavController()
+                    AppNavigation(
+                        navController = navController,
+                        startDestination = startDestination
+                    )
+                }
             }
         }
     }

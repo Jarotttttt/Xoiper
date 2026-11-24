@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 
 sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
+    object Onboarding : Screen("onboarding", "Setup", Icons.Default.Settings)
     object Dialer : Screen("dialer", "Keypad", Icons.Default.Dialpad)
     object History : Screen("history", "Recents", Icons.Default.History)
     object Contacts : Screen("contacts", "Contacts", Icons.Default.Contacts)

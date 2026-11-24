@@ -34,6 +34,7 @@ import com.xoiper.android.ui.contacts.ContactsScreen
 import com.xoiper.android.ui.dialer.DialerScreen
 import com.xoiper.android.ui.history.HistoryScreen
 import com.xoiper.android.ui.incall.InCallScreen
+import com.xoiper.android.ui.onboarding.OnboardingScreen
 import com.xoiper.android.ui.settings.SettingsScreen
 
 @Composable
@@ -44,7 +45,7 @@ fun AppNavigation(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute != Screen.InCall.route
+    val showBottomBar = currentRoute != Screen.InCall.route && currentRoute != Screen.Onboarding.route
 
     Scaffold(
         bottomBar = {
@@ -69,6 +70,16 @@ fun AppNavigation(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            composable(Screen.Onboarding.route) {
+                OnboardingScreen(
+                    onSetupComplete = {
+                        navController.navigate(Screen.Dialer.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
             composable(Screen.Dialer.route) {
                 DialerScreen(
                     onNavigateToInCall = { navController.navigate(Screen.InCall.route) }
@@ -88,7 +99,9 @@ fun AppNavigation(
             }
 
             composable(Screen.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(
+                    onNavigateToOnboarding = { navController.navigate(Screen.Onboarding.route) }
+                )
             }
 
             composable(Screen.InCall.route) {

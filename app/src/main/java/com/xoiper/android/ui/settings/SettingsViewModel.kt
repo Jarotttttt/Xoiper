@@ -70,8 +70,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private fun observeRegistrationStatus() {
         viewModelScope.launch {
-            val manager = SipForegroundService.instance?.sipManager ?: return@launch
-            manager.registrationState.collect { status ->
+            SipForegroundService.registrationStatusFlow.collect { status ->
                 _uiState.update {
                     it.copy(
                         registrationText = status.displayLabel,
@@ -82,7 +81,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun onDomainChanged(value: String) = _uiState.update { it.copy(domain = value, errorMessage = null) }
+    fun onDomainChanged(value: String) = _uiState.update { it.copy(domain = value.replace(',', '.'), errorMessage = null) }
     fun onPortChanged(value: String) = _uiState.update { it.copy(portText = value, errorMessage = null) }
     fun onUsernameChanged(value: String) = _uiState.update { it.copy(username = value, errorMessage = null) }
     fun onPasswordChanged(value: String) = _uiState.update { it.copy(password = value, errorMessage = null) }
@@ -98,7 +97,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             repository.saveAccountConfig(config)
-            SipForegroundService.instance?.sipManager?.registerAccount(config)
+            SipForegroundService.getSipManager()?.registerAccount(config)
             _uiState.update { it.copy(saveSuccessMessage = "Account saved! Connecting...", errorMessage = null) }
         }
     }
@@ -106,6 +105,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun clearAccount() {
         viewModelScope.launch {
             repository.clearAccountConfig()
+            SipForegroundService.getSipManager()?.unregisterAccount()
             _uiState.update {
                 SettingsUiState()
             }

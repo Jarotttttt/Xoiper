@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.linphone.core.Account
+import org.linphone.core.AccountListener
 import org.linphone.core.AccountParams
 import org.linphone.core.Address
 import org.linphone.core.AuthInfo
@@ -33,6 +34,7 @@ import org.linphone.core.CallParams
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
+import org.linphone.core.ProxyConfig
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
 
@@ -61,54 +63,83 @@ class SipManager(
         initLinphoneCore()
     }
 
+    private val coreListener = object : CoreListenerStub() {
+        override fun onAccountRegistrationStateChanged(
+            core: Core,
+            account: Account,
+            state: RegistrationState,
+            message: String
+        ) {
+            val username = account.params.identityAddress?.username ?: "account"
+            val domain = account.params.identityAddress?.domain ?: ""
+            val accountLabel = "$username@$domain"
+
+            Log.i(tag, "SIP Account Registration State: $state ($message)")
+            updateRegistrationStatus(state, accountLabel, message)
+        }
+
+        override fun onRegistrationStateChanged(
+            core: Core,
+            proxyConfig: ProxyConfig,
+            state: RegistrationState,
+            message: String
+        ) {
+            val username = proxyConfig.identityAddress?.username ?: "account"
+            val domain = proxyConfig.identityAddress?.domain ?: ""
+            val accountLabel = "$username@$domain"
+
+            Log.i(tag, "SIP Proxy Registration State: $state ($message)")
+            updateRegistrationStatus(state, accountLabel, message)
+        }
+
+        override fun onCallStateChanged(
+            core: Core,
+            call: Call,
+            state: Call.State,
+            message: String
+        ) {
+            Log.i(tag, "SIP Call State: $state ($message)")
+            handleCallStateChange(call, state)
+        }
+    }
+
+    private fun updateRegistrationStatus(state: RegistrationState, accountLabel: String, message: String) {
+        when (state) {
+            RegistrationState.Ok -> {
+                _registrationState.value = RegistrationStatus.Ok(accountLabel)
+            }
+            RegistrationState.Progress, RegistrationState.Refreshing -> {
+                _registrationState.value = RegistrationStatus.Progress(accountLabel)
+            }
+            RegistrationState.Failed -> {
+                _registrationState.value = RegistrationStatus.Failed(message)
+            }
+            RegistrationState.Cleared, RegistrationState.None -> {
+                _registrationState.value = RegistrationStatus.Unregistered
+            }
+            else -> {
+                _registrationState.value = RegistrationStatus.Unregistered
+            }
+        }
+    }
+
     private fun initLinphoneCore() {
         try {
             val factory = Factory.instance()
-            factory.setDebugMode(false, "LinphoneCore")
+            factory.setDebugMode(true, "LinphoneCore")
             core = factory.createCore(null, null, context)
 
-            core?.addListener(object : CoreListenerStub() {
-                override fun onAccountRegistrationStateChanged(
-                    core: Core,
-                    account: Account,
-                    state: RegistrationState,
-                    message: String
-                ) {
-                    val username = account.params.identityAddress?.username ?: "account"
-                    val domain = account.params.identityAddress?.domain ?: ""
-                    val accountLabel = "$username@$domain"
+            core?.let { c ->
+                val transports = c.transports
+                transports.udpPort = -1
+                transports.tcpPort = -1
+                transports.tlsPort = -1
+                c.transports = transports
+                c.isNetworkReachable = true
+                c.isIpv6Enabled = false
+            }
 
-                    Log.d(tag, "SIP Registration State: $state ($message)")
-                    when (state) {
-                        RegistrationState.Ok -> {
-                            _registrationState.value = RegistrationStatus.Ok(accountLabel)
-                        }
-                        RegistrationState.Progress, RegistrationState.Refreshing -> {
-                            _registrationState.value = RegistrationStatus.Progress(accountLabel)
-                        }
-                        RegistrationState.Failed -> {
-                            _registrationState.value = RegistrationStatus.Failed(message)
-                        }
-                        RegistrationState.Cleared, RegistrationState.None -> {
-                            _registrationState.value = RegistrationStatus.Unregistered
-                        }
-                        else -> {
-                            _registrationState.value = RegistrationStatus.Unregistered
-                        }
-                    }
-                }
-
-                override fun onCallStateChanged(
-                    core: Core,
-                    call: Call,
-                    state: Call.State,
-                    message: String
-                ) {
-                    Log.d(tag, "SIP Call State: $state ($message)")
-                    handleCallStateChange(call, state)
-                }
-            })
-
+            core?.addListener(coreListener)
             core?.start()
         } catch (e: Exception) {
             Log.e(tag, "Error initializing Linphone Core", e)
@@ -123,24 +154,36 @@ class SipManager(
         }
 
         try {
-            _registrationState.value = RegistrationStatus.Progress("${config.username}@${config.domain}")
+            val cleanDomain = config.domain.replace(',', '.').trim()
+            val cleanUsername = config.username.trim()
+            val cleanAuthUsername = config.authUsername.trim()
+
+            _registrationState.value = RegistrationStatus.Progress("$cleanUsername@$cleanDomain")
             val factory = Factory.instance()
+
+            // Ensure transports listening ports are enabled before registering
+            val currentTransports = coreInstance.transports
+            currentTransports.udpPort = -1
+            currentTransports.tcpPort = -1
+            currentTransports.tlsPort = -1
+            coreInstance.transports = currentTransports
+            coreInstance.isNetworkReachable = true
 
             coreInstance.clearAccounts()
             coreInstance.clearAllAuthInfo()
 
             val authInfo: AuthInfo = factory.createAuthInfo(
-                config.username,
-                if (config.authUsername.isNotBlank()) config.authUsername else null,
+                cleanUsername,
+                if (cleanAuthUsername.isNotBlank()) cleanAuthUsername else null,
                 config.password,
                 null,
                 null,
-                config.domain
+                cleanDomain
             )
             coreInstance.addAuthInfo(authInfo)
 
             val accountParams: AccountParams = coreInstance.createAccountParams()
-            val identityAddress: Address = factory.createAddress("sip:${config.username}@${config.domain}")
+            val identityAddress: Address = factory.createAddress("sip:$cleanUsername@$cleanDomain")
                 ?: throw IllegalArgumentException("Invalid SIP identity address")
             accountParams.identityAddress = identityAddress
 
@@ -149,20 +192,50 @@ class SipManager(
                 SipTransport.TCP -> TransportType.Tcp
                 SipTransport.TLS -> TransportType.Tls
             }
+            val transportParam = when (config.transport) {
+                SipTransport.UDP -> "udp"
+                SipTransport.TCP -> "tcp"
+                SipTransport.TLS -> "tls"
+            }
 
-            val serverAddress: Address = factory.createAddress("sip:${config.domain}:${config.port}")
+            val serverAddress: Address = factory.createAddress("sip:$cleanDomain:${config.port};transport=$transportParam")
                 ?: throw IllegalArgumentException("Invalid server address")
             serverAddress.transport = transportType
             accountParams.serverAddress = serverAddress
+            accountParams.transport = transportType
             accountParams.isRegisterEnabled = true
+            accountParams.expires = 300
+            accountParams.isPublishEnabled = false
+            accountParams.isOutboundProxyEnabled = false
 
             val account: Account = coreInstance.createAccount(accountParams)
+            account.addListener(object : AccountListener {
+                override fun onRegistrationStateChanged(
+                    account: Account,
+                    state: RegistrationState,
+                    message: String
+                ) {
+                    val username = account.params.identityAddress?.username ?: "account"
+                    val domain = account.params.identityAddress?.domain ?: ""
+                    Log.i(tag, "AccountListener onRegistrationStateChanged: $state ($message)")
+                    updateRegistrationStatus(state, "$username@$domain", message)
+                }
+            })
             coreInstance.addAccount(account)
             coreInstance.defaultAccount = account
+            account.refreshRegister()
+            coreInstance.iterate()
         } catch (e: Exception) {
             Log.e(tag, "Error registering account", e)
             _registrationState.value = RegistrationStatus.Failed(e.message ?: "Registration error")
         }
+    }
+
+    fun unregisterAccount() {
+        val coreInstance = core ?: return
+        coreInstance.clearAccounts()
+        coreInstance.clearAllAuthInfo()
+        _registrationState.value = RegistrationStatus.Unregistered
     }
 
     fun makeCall(destination: String) {
@@ -380,7 +453,23 @@ class SipManager(
     }
 
     fun iterateCore() {
-        core?.iterate()
+        val c = core ?: return
+        c.iterate()
+
+        val defaultAcc = c.defaultAccount
+        if (defaultAcc != null) {
+            val state = defaultAcc.state
+            val username = defaultAcc.params.identityAddress?.username ?: "account"
+            val domain = defaultAcc.params.identityAddress?.domain ?: ""
+            val accountLabel = "$username@$domain"
+
+            if (state == RegistrationState.Ok && _registrationState.value !is RegistrationStatus.Ok) {
+                Log.i(tag, "Syncing state from default account: OK ($accountLabel)")
+                _registrationState.value = RegistrationStatus.Ok(accountLabel)
+            } else if (state == RegistrationState.Failed && _registrationState.value !is RegistrationStatus.Failed) {
+                _registrationState.value = RegistrationStatus.Failed("Registration failed")
+            }
+        }
     }
 
     fun destroy() {

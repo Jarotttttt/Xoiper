@@ -1,0 +1,40 @@
+appId: com.xoiper.android.debug
+---
+- launchApp
+- assertVisible: "XOIPER"
+- assertVisible: "ACCOUNT CREDENTIALS"
+
+# Enter Username
+- tapOn:
+    below: "USERNAME / EXTENSION"
+- inputText: "1212"
+- hideKeyboard
+
+# Enter Password
+- tapOn:
+    below: "PASSWORD / SECRET"
+- inputText: "1212"
+- hideKeyboard
+
+# Enter Domain (testing with comma input from user to verify sanitization)
+- tapOn:
+    below: "SIP DOMAIN / SERVER IP"
+- inputText: "192.168.18,10"
+- hideKeyboard
+
+# Proceed to auto-detection
+- tapOn: "PROCEED & DETECT TRANSPORT"
+
+# Verify Auto-detection screen appears
+- assertVisible: "AUTO-DETECT TRANSPORT"
+
+# Wait for probe and results to render
+- extendedWaitUntil:
+    visible: "FINISH & START CALLING"
+    timeout: 10000
+
+# Finish and save account
+- tapOn: "FINISH & START CALLING"
+
+# Verify main dialer screen is active with CALL button
+- assertVisible: "CALL"

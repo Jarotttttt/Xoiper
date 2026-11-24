@@ -46,7 +46,8 @@ import com.xoiper.android.core.designsystem.components.NeoTextField
 
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel = viewModel()
+    viewModel: SettingsViewModel = viewModel(),
+    onNavigateToOnboarding: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var passwordVisible by remember { mutableStateOf(false) }
@@ -212,6 +213,21 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        // Auto-detect Transport & Wizard
+        NeoButton(
+            onClick = onNavigateToOnboarding,
+            backgroundColor = NeoColor.Warning,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "AUTO-DETECT TRANSPORT & SETUP",
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                letterSpacing = 1.sp,
+                color = NeoColor.Border
+            )
+        }
 
         // Save & Connect Button
         NeoButton(

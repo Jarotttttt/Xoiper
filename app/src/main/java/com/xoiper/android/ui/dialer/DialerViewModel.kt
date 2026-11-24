@@ -20,7 +20,7 @@ data class DialerUiState(
 class DialerViewModel : ViewModel() {
 
     private val sipManager: SipManager?
-        get() = SipForegroundService.instance?.sipManager
+        get() = SipForegroundService.getSipManager()
 
     private val _uiState = MutableStateFlow(DialerUiState())
     val uiState: StateFlow<DialerUiState> = _uiState.asStateFlow()
@@ -31,8 +31,7 @@ class DialerViewModel : ViewModel() {
 
     private fun observeSipRegistration() {
         viewModelScope.launch {
-            val manager = sipManager ?: return@launch
-            manager.registrationState.collect { status ->
+            SipForegroundService.registrationStatusFlow.collect { status ->
                 _uiState.update { current ->
                     current.copy(
                         registrationText = status.displayLabel,
