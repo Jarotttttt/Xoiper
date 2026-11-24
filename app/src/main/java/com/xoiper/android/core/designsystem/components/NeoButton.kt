@@ -45,7 +45,8 @@ fun NeoButton(
     )
 
     Box(
-        modifier = modifier
+        modifier = modifier.padding(end = shadowOffset, bottom = shadowOffset),
+        propagateMinConstraints = true
     ) {
         // Hard background shadow (drawn behind)
         if (enabled && shadowOffset > 0.dp) {

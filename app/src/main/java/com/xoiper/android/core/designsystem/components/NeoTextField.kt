@@ -61,7 +61,11 @@ fun NeoTextField(
             )
         }
 
-        Box {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = shadowOffset, bottom = shadowOffset)
+        ) {
             if (shadowOffset > 0.dp) {
                 Box(
                     modifier = Modifier

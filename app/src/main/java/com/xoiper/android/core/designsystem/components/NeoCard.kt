@@ -26,7 +26,8 @@ fun NeoCard(
     content: @Composable () -> Unit
 ) {
     Box(
-        modifier = modifier
+        modifier = modifier.padding(end = shadowOffset, bottom = shadowOffset),
+        propagateMinConstraints = true
     ) {
         if (shadowOffset > 0.dp) {
             Box(
