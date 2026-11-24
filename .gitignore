@@ -1,0 +1,13 @@
+# Superpowers SDD workspace
+.superpowers/
+
+# Gradle / Android
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+local.properties
+.DS_Store
+*.apk
+*.aab
