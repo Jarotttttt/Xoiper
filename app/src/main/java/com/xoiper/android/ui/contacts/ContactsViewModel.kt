@@ -52,7 +52,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
     fun callContact(number: String) {
         if (number.isNotBlank()) {
-            SipForegroundService.instance?.sipManager?.makeCall(number)
+            SipForegroundService.getSipManager()?.makeCall(number)
         }
     }
 }

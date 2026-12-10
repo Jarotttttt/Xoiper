@@ -49,7 +49,7 @@ fun IncomingCallScreen(
     ) {
         // Top Header
         NeoBadge(
-            text = "● INCOMING SIP CALL",
+            text = "INCOMING SIP CALL",
             backgroundColor = NeoColor.Primary,
             modifier = Modifier.padding(top = 16.dp)
         )

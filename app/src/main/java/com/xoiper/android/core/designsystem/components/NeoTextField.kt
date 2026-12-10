@@ -79,10 +79,11 @@ fun NeoTextField(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(52.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(NeoColor.Surface)
                     .border(2.5.dp, NeoColor.Border, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(

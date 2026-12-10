@@ -3,11 +3,16 @@ package com.xoiper.android.ui.incall
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xoiper.android.core.sip.SipManager
+import com.xoiper.android.core.sip.audio.DtmfTonePlayer
 import com.xoiper.android.core.sip.model.CallSessionState
 import com.xoiper.android.core.sip.service.SipForegroundService
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -38,7 +43,7 @@ data class InCallUiState(
 class InCallViewModel : ViewModel() {
 
     private val sipManager: SipManager?
-        get() = SipForegroundService.instance?.sipManager
+        get() = SipForegroundService.getSipManager()
 
     private val _uiState = MutableStateFlow(InCallUiState())
     val uiState: StateFlow<InCallUiState> = _uiState.asStateFlow()
@@ -47,26 +52,50 @@ class InCallViewModel : ViewModel() {
         observeActiveCall()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeActiveCall() {
         viewModelScope.launch {
-            val manager = sipManager ?: return@launch
-            manager.activeCall.collect { callInfo ->
-                if (callInfo == null) {
-                    _uiState.update { it.copy(callState = CallSessionState.Released) }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            remoteNumber = callInfo.remoteNumber,
-                            remoteName = callInfo.remoteDisplayName,
-                            callState = callInfo.state,
-                            durationSeconds = callInfo.durationSeconds,
-                            isMuted = callInfo.isMuted,
-                            isSpeakerOn = callInfo.isSpeakerOn,
-                            isHeld = callInfo.isHeld
-                        )
+            var hasSeenActiveCall = false
+            SipForegroundService.sipManagerFlow
+                .filterNotNull()
+                .flatMapLatest { it.activeCall }
+                .collect { callInfo ->
+                    if (callInfo != null) {
+                        hasSeenActiveCall = true
+                        _uiState.update {
+                            it.copy(
+                                remoteNumber = callInfo.remoteNumber,
+                                remoteName = callInfo.remoteDisplayName,
+                                callState = callInfo.state,
+                                durationSeconds = callInfo.durationSeconds,
+                                isMuted = callInfo.isMuted,
+                                isSpeakerOn = callInfo.isSpeakerOn,
+                                isHeld = callInfo.isHeld
+                            )
+                        }
+                    } else if (hasSeenActiveCall) {
+                        _uiState.update {
+                            it.copy(
+                                callState = CallSessionState.Released,
+                                durationSeconds = 0,
+                                isHeld = false,
+                                isKeypadVisible = false,
+                                isTransferDialogVisible = false
+                            )
+                        }
+                    } else {
+                        // Safety fallback if the call already ended before this screen subscribed
+                        delay(800)
+                        if (sipManager?.activeCall?.value == null) {
+                            _uiState.update {
+                                it.copy(
+                                    callState = CallSessionState.Released,
+                                    durationSeconds = 0
+                                )
+                            }
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -86,6 +115,7 @@ class InCallViewModel : ViewModel() {
     }
 
     fun sendDtmf(digit: Char) {
+        DtmfTonePlayer.shared.playTone(digit)
         sipManager?.sendDtmf(digit)
     }
 
@@ -101,6 +131,10 @@ class InCallViewModel : ViewModel() {
 
     fun toggleKeypad(visible: Boolean = !_uiState.value.isKeypadVisible) {
         _uiState.update { it.copy(isKeypadVisible = visible) }
+    }
+
+    fun answerCall() {
+        sipManager?.answerCall()
     }
 
     fun endCall() {

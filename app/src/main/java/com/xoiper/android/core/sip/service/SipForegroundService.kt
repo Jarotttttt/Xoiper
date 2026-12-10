@@ -132,13 +132,12 @@ class SipForegroundService : Service() {
                             callInfo.remoteNumber,
                             callInfo.remoteDisplayName
                         )
+                        launchIncomingCallUi(callInfo.remoteNumber, callInfo.remoteDisplayName)
                     }
                     CallSessionState.Connected,
                     CallSessionState.OutgoingInit,
                     CallSessionState.OutgoingRinging -> {
-                        if (callInfo.state != CallSessionState.IncomingReceived) {
-                            notificationHelper.cancelIncomingCallNotification()
-                        }
+                        notificationHelper.cancelIncomingCallNotification()
                         if (callInfo.audioRoute == AudioRoute.Earpiece) {
                             proximityManager.acquire()
                         } else {
@@ -152,6 +151,24 @@ class SipForegroundService : Service() {
                     else -> {}
                 }
             }
+        }
+    }
+
+    private fun launchIncomingCallUi(remoteNumber: String, remoteName: String?) {
+        try {
+            val intent = Intent(this, com.xoiper.android.ui.incoming.IncomingCallActivity::class.java).apply {
+                putExtra("EXTRA_REMOTE_NUMBER", remoteNumber)
+                putExtra("EXTRA_REMOTE_NAME", remoteName)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.w("SipForegroundService", "Direct launch of IncomingCallActivity blocked; relying on full-screen notification", e)
         }
     }
 

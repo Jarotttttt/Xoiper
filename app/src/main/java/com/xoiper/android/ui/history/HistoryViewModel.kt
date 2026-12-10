@@ -65,7 +65,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     fun redial(number: String) {
         if (number.isNotBlank()) {
-            SipForegroundService.instance?.sipManager?.makeCall(number)
+            SipForegroundService.getSipManager()?.makeCall(number)
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Mic
@@ -32,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,12 +58,22 @@ fun InCallScreen(
     onCallEnded: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var hasExited by remember { mutableStateOf(false) }
+
+    fun safeExit() {
+        if (!hasExited) {
+            hasExited = true
+            onCallEnded()
+        }
+    }
 
     LaunchedEffect(uiState.callState) {
         if (uiState.callState == CallSessionState.Released ||
-            uiState.callState == CallSessionState.Ending
+            uiState.callState == CallSessionState.Ending ||
+            uiState.callState == CallSessionState.Error
         ) {
-            onCallEnded()
+            kotlinx.coroutines.delay(450)
+            safeExit()
         }
     }
 
@@ -83,12 +98,19 @@ fun InCallScreen(
             horizontalArrangement = Arrangement.Center
         ) {
             val statusText = when {
-                uiState.isHeld -> "● ON HOLD"
-                uiState.callState == CallSessionState.Connected -> "● CONNECTED"
-                uiState.callState == CallSessionState.OutgoingRinging -> "● RINGING..."
-                else -> "● CALLING..."
+                uiState.isHeld -> "ON HOLD"
+                uiState.callState == CallSessionState.Connected -> "CONNECTED"
+                uiState.callState == CallSessionState.OutgoingRinging -> "RINGING..."
+                uiState.callState == CallSessionState.IncomingReceived -> "INCOMING CALL"
+                uiState.callState == CallSessionState.Released -> "CALL ENDED"
+                else -> "CALLING..."
             }
-            val statusColor = if (uiState.isHeld) NeoColor.Warning else NeoColor.Primary
+            val statusColor = when {
+                uiState.isHeld -> NeoColor.Warning
+                uiState.callState == CallSessionState.IncomingReceived -> NeoColor.Cyan
+                uiState.callState == CallSessionState.Released -> NeoColor.Danger
+                else -> NeoColor.Primary
+            }
 
             NeoBadge(
                 text = statusText,
@@ -159,8 +181,19 @@ fun InCallScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val subtitleText = when {
+                    uiState.callState == CallSessionState.Connected || uiState.callState == CallSessionState.Paused ->
+                        uiState.formattedDuration
+                    uiState.callState == CallSessionState.OutgoingRinging -> "Ringing..."
+                    uiState.callState == CallSessionState.IncomingReceived -> "Incoming Call..."
+                    uiState.callState == CallSessionState.Released ||
+                        uiState.callState == CallSessionState.Ending ||
+                        uiState.callState == CallSessionState.Error -> "Call Ended"
+                    else -> "Calling..."
+                }
+
                 Text(
-                    text = uiState.formattedDuration,
+                    text = subtitleText,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
@@ -171,7 +204,9 @@ fun InCallScreen(
         }
 
         // In-call Keypad or Control Grid
-        if (uiState.isKeypadVisible) {
+        if (uiState.callState == CallSessionState.IncomingReceived) {
+            Spacer(modifier = Modifier.weight(1f))
+        } else if (uiState.isKeypadVisible) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -248,35 +283,81 @@ fun InCallScreen(
             }
         }
 
-        // End Call Button
-        NeoButton(
-            onClick = {
-                viewModel.endCall()
-                onCallEnded()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            backgroundColor = NeoColor.Danger
-        ) {
+        // Action Buttons: Accept/Decline for incoming, End Call for active
+        if (uiState.callState == CallSessionState.IncomingReceived) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp, horizontal = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.CallEnd,
-                    contentDescription = "End Call",
-                    tint = NeoColor.Surface,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "END CALL",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
-                    color = NeoColor.Surface
-                )
+                // Decline Button (Red)
+                NeoButton(
+                    onClick = {
+                        viewModel.endCall()
+                        safeExit()
+                    },
+                    backgroundColor = NeoColor.Danger,
+                    modifier = Modifier.size(72.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CallEnd,
+                        contentDescription = "Decline",
+                        tint = NeoColor.Surface,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+
+                // Accept Button (Green)
+                NeoButton(
+                    onClick = { viewModel.answerCall() },
+                    backgroundColor = NeoColor.Primary,
+                    modifier = Modifier.size(72.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Call,
+                        contentDescription = "Accept",
+                        tint = NeoColor.Border,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+        } else {
+            // End Call Button
+            NeoButton(
+                onClick = {
+                    viewModel.endCall()
+                    safeExit()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                backgroundColor = NeoColor.Danger
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CallEnd,
+                        contentDescription = "End Call",
+                        tint = NeoColor.Surface,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "END CALL",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                        color = NeoColor.Surface
+                    )
+                }
             }
         }
     }

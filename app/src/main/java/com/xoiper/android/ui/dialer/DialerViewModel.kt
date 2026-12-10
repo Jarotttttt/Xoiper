@@ -3,6 +3,7 @@ package com.xoiper.android.ui.dialer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xoiper.android.core.sip.SipManager
+import com.xoiper.android.core.sip.audio.DtmfTonePlayer
 import com.xoiper.android.core.sip.model.RegistrationStatus
 import com.xoiper.android.core.sip.service.SipForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +14,7 @@ import kotlinx.coroutines.launch
 
 data class DialerUiState(
     val inputNumber: String = "",
-    val registrationText: String = "● OFFLINE",
+    val registrationText: String = "OFFLINE",
     val isRegistered: Boolean = false
 )
 
@@ -43,11 +44,13 @@ class DialerViewModel : ViewModel() {
     }
 
     fun onDigitPressed(digit: Char) {
+        DtmfTonePlayer.shared.playTone(digit)
         sipManager?.sendDtmf(digit)
         _uiState.update { it.copy(inputNumber = it.inputNumber + digit) }
     }
 
     fun onZeroLongPressed() {
+        DtmfTonePlayer.shared.playTone('0')
         _uiState.update { it.copy(inputNumber = it.inputNumber + "+") }
     }
 

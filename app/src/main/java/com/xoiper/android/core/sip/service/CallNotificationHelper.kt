@@ -45,6 +45,7 @@ class CallNotificationHelper(private val context: Context) {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Alerts for incoming VoIP calls"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 enableVibration(true)
                 setSound(null, null) // In-app custom ringtone player handles audio
             }
@@ -117,6 +118,7 @@ class CallNotificationHelper(private val context: Context) {
             .setSmallIcon(android.R.drawable.stat_sys_phone_call)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setContentIntent(fullScreenPendingIntent)
             .setOngoing(true)

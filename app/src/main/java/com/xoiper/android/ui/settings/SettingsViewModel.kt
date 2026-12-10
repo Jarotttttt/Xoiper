@@ -21,7 +21,7 @@ data class SettingsUiState(
     val password: String = "",
     val authUsername: String = "",
     val transport: SipTransport = SipTransport.UDP,
-    val registrationText: String = "● OFFLINE",
+    val registrationText: String = "OFFLINE",
     val isRegistered: Boolean = false,
     val saveSuccessMessage: String? = null,
     val errorMessage: String? = null

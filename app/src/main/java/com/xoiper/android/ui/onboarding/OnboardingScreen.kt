@@ -168,11 +168,15 @@ fun OnboardingScreen(
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                IconButton(
+                                    onClick = { passwordVisible = !passwordVisible },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                         contentDescription = "Toggle password visibility",
-                                        tint = NeoColor.Border
+                                        tint = NeoColor.Border,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             },
@@ -368,7 +372,7 @@ private fun TransportStatusRow(
                 )
                 if (isSelected) {
                     Text(
-                        text = "● ACTIVE SELECTION",
+                        text = "ACTIVE SELECTION",
                         fontWeight = FontWeight.Black,
                         fontSize = 10.sp,
                         letterSpacing = 1.sp,

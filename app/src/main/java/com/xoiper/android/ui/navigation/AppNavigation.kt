@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,13 +31,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.xoiper.android.core.designsystem.NeoColor
+import com.xoiper.android.core.sip.model.CallSessionState
+import com.xoiper.android.core.sip.service.SipForegroundService
 import com.xoiper.android.ui.contacts.ContactsScreen
 import com.xoiper.android.ui.dialer.DialerScreen
 import com.xoiper.android.ui.history.HistoryScreen
 import com.xoiper.android.ui.incall.InCallScreen
 import com.xoiper.android.ui.onboarding.OnboardingScreen
 import com.xoiper.android.ui.settings.SettingsScreen
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun AppNavigation(
     navController: NavHostController,
@@ -44,6 +51,24 @@ fun AppNavigation(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    // Automatically open InCallScreen when an incoming call arrives while app is in foreground
+    LaunchedEffect(Unit) {
+        SipForegroundService.sipManagerFlow
+            .filterNotNull()
+            .flatMapLatest { it.activeCall }
+            .collect { callInfo ->
+                if (callInfo != null &&
+                    (callInfo.state == CallSessionState.IncomingReceived ||
+                        callInfo.state == CallSessionState.Connected) &&
+                    navController.currentDestination?.route != Screen.InCall.route
+                ) {
+                    navController.navigate(Screen.InCall.route) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+    }
 
     val showBottomBar = currentRoute != Screen.InCall.route && currentRoute != Screen.Onboarding.route
 
@@ -106,7 +131,14 @@ fun AppNavigation(
 
             composable(Screen.InCall.route) {
                 InCallScreen(
-                    onCallEnded = { navController.popBackStack() }
+                    onCallEnded = {
+                        val popped = navController.popBackStack()
+                        if (!popped) {
+                            navController.navigate(Screen.Dialer.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
                 )
             }
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ fun NeoButton(
     borderWidth: Dp = 2.5.dp,
     shadowOffset: Dp = 4.dp,
     shape: Shape = RoundedCornerShape(12.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
@@ -72,7 +74,7 @@ fun NeoButton(
                     enabled = enabled,
                     onClick = onClick
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(contentPadding),
             contentAlignment = Alignment.Center
         ) {
             content()

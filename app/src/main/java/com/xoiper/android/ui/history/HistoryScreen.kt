@@ -200,6 +200,7 @@ private fun CallHistoryCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(NeoColor.Surface)
                 .border(2.dp, NeoColor.Border, RoundedCornerShape(12.dp))
+                .clickable(onClick = onRedial)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -258,13 +259,14 @@ private fun CallHistoryCard(
                 backgroundColor = NeoColor.Primary,
                 borderWidth = 2.dp,
                 shadowOffset = 2.dp,
-                modifier = Modifier.size(42.dp)
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Call,
                     contentDescription = "Redial",
                     tint = NeoColor.Border,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }

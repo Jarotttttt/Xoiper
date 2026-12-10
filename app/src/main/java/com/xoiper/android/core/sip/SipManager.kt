@@ -46,7 +46,6 @@ class SipManager(
     private val tag = "SipManager"
     private var core: Core? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val dtmfTonePlayer = DtmfTonePlayer()
 
     private val _registrationState = MutableStateFlow<RegistrationStatus>(RegistrationStatus.Unregistered)
     val registrationState: StateFlow<RegistrationStatus> = _registrationState.asStateFlow()
@@ -58,6 +57,10 @@ class SipManager(
     private var durationTimerJob: Job? = null
     private var callDurationSeconds: Long = 0
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasLoggedCall = false
+    private var currentRemoteNumber: String = ""
+    private var currentRemoteDisplayName: String? = null
+    private var currentCallDir: Call.Dir? = null
 
     init {
         initLinphoneCore()
@@ -255,9 +258,19 @@ class SipManager(
             return
         }
 
+        hasLoggedCall = false
+        currentRemoteNumber = destination
+        currentRemoteDisplayName = null
+        currentCallDir = Call.Dir.Outgoing
+
         requestAudioFocus()
+        _activeCall.value = ActiveCallInfo(
+            remoteNumber = destination,
+            state = CallSessionState.OutgoingInit
+        )
         val call = coreInstance.inviteAddress(remoteAddress)
         currentCall = call
+        coreInstance.iterate()
     }
 
     fun answerCall() {
@@ -267,11 +280,53 @@ class SipManager(
     }
 
     fun hangupCall() {
-        currentCall?.terminate()
+        val duration = callDurationSeconds
+        logCallRecord(currentCall, duration)
+        try {
+            currentCall?.terminate()
+        } catch (e: Exception) {
+            Log.e(tag, "Error terminating call", e)
+        }
         currentCall = null
         stopDurationTimer()
         releaseAudioFocus()
         _activeCall.value = null
+    }
+
+    private fun logCallRecord(call: Call?, duration: Long) {
+        if (hasLoggedCall) return
+        hasLoggedCall = true
+
+        val number = when {
+            currentRemoteNumber.isNotBlank() && currentRemoteNumber != "Unknown" -> currentRemoteNumber
+            !call?.remoteAddress?.username.isNullOrBlank() -> call!!.remoteAddress!!.username!!
+            !_activeCall.value?.remoteNumber.isNullOrBlank() -> _activeCall.value!!.remoteNumber
+            else -> "Unknown"
+        }
+        val name = currentRemoteDisplayName
+            ?: call?.remoteAddress?.displayName
+            ?: _activeCall.value?.remoteDisplayName
+
+        val dir = call?.dir ?: currentCallDir ?: Call.Dir.Outgoing
+        val callType = when {
+            dir == Call.Dir.Outgoing -> CallType.OUTGOING
+            duration > 0 -> CallType.INCOMING
+            else -> CallType.MISSED
+        }
+
+        Log.i(tag, "Logging call to history: number=$number, name=$name, type=$callType, duration=$duration")
+        scope.launch {
+            try {
+                callHistoryRepository?.logCall(
+                    remoteNumber = number,
+                    remoteName = name,
+                    durationSeconds = duration,
+                    type = callType
+                )
+            } catch (e: Exception) {
+                Log.e(tag, "Error saving call history", e)
+            }
+        }
     }
 
     fun toggleMute(muted: Boolean) {
@@ -296,7 +351,6 @@ class SipManager(
     }
 
     fun sendDtmf(char: Char) {
-        dtmfTonePlayer.playTone(char)
         currentCall?.sendDtmf(char)
     }
 
@@ -318,31 +372,67 @@ class SipManager(
 
     private fun handleCallStateChange(call: Call, state: Call.State) {
         val remoteAddress = call.remoteAddress
-        val remoteNumber = remoteAddress?.username ?: "Unknown"
-        val remoteDisplayName = remoteAddress?.displayName
+        val addressUsername = remoteAddress?.username
+        val remoteNumber = when {
+            !addressUsername.isNullOrBlank() -> addressUsername
+            currentRemoteNumber.isNotBlank() && currentRemoteNumber != "Unknown" -> currentRemoteNumber
+            !_activeCall.value?.remoteNumber.isNullOrBlank() -> _activeCall.value!!.remoteNumber
+            else -> "Unknown"
+        }
+        val remoteDisplayName = remoteAddress?.displayName ?: currentRemoteDisplayName ?: _activeCall.value?.remoteDisplayName
 
         when (state) {
             Call.State.IncomingReceived -> {
+                if (currentCall != call || _activeCall.value?.state != CallSessionState.IncomingReceived) {
+                    hasLoggedCall = false
+                    currentRemoteNumber = remoteNumber
+                    currentRemoteDisplayName = remoteDisplayName
+                    currentCallDir = Call.Dir.Incoming
+                    currentCall = call
+                    stopDurationTimer()
+                    _activeCall.value = ActiveCallInfo(
+                        remoteNumber = remoteNumber,
+                        remoteDisplayName = remoteDisplayName,
+                        state = CallSessionState.IncomingReceived,
+                        durationSeconds = 0
+                    )
+                }
+            }
+            Call.State.OutgoingInit, Call.State.OutgoingProgress -> {
                 currentCall = call
-                _activeCall.value = ActiveCallInfo(
+                if (_activeCall.value?.state != CallSessionState.OutgoingInit) {
+                    _activeCall.value = ActiveCallInfo(
+                        remoteNumber = remoteNumber,
+                        remoteDisplayName = remoteDisplayName,
+                        state = CallSessionState.OutgoingInit,
+                        durationSeconds = 0
+                    )
+                }
+            }
+            Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> {
+                currentCall = call
+                _activeCall.value = (_activeCall.value ?: ActiveCallInfo(
                     remoteNumber = remoteNumber,
                     remoteDisplayName = remoteDisplayName,
-                    state = CallSessionState.IncomingReceived
-                )
-            }
-            Call.State.OutgoingInit -> {
-                currentCall = call
-                _activeCall.value = ActiveCallInfo(
+                    state = CallSessionState.OutgoingRinging
+                )).copy(
                     remoteNumber = remoteNumber,
                     remoteDisplayName = remoteDisplayName,
-                    state = CallSessionState.OutgoingInit
+                    state = CallSessionState.OutgoingRinging
                 )
-            }
-            Call.State.OutgoingRinging -> {
-                _activeCall.value = _activeCall.value?.copy(state = CallSessionState.OutgoingRinging)
             }
             Call.State.Connected, Call.State.StreamsRunning -> {
-                _activeCall.value = _activeCall.value?.copy(state = CallSessionState.Connected)
+                currentCall = call
+                _activeCall.value = (_activeCall.value ?: ActiveCallInfo(
+                    remoteNumber = remoteNumber,
+                    remoteDisplayName = remoteDisplayName,
+                    state = CallSessionState.Connected
+                )).copy(
+                    remoteNumber = remoteNumber,
+                    remoteDisplayName = remoteDisplayName,
+                    isHeld = false,
+                    state = CallSessionState.Connected
+                )
                 startDurationTimer()
             }
             Call.State.Paused, Call.State.Pausing -> {
@@ -351,40 +441,31 @@ class SipManager(
             Call.State.Resuming -> {
                 _activeCall.value = _activeCall.value?.copy(isHeld = false, state = CallSessionState.Connected)
             }
-            Call.State.End, Call.State.Error -> {
-                if (currentCall != null) {
-                    val callType = when {
-                        call.dir == Call.Dir.Outgoing -> CallType.OUTGOING
-                        callDurationSeconds > 0 -> CallType.INCOMING
-                        else -> CallType.MISSED
-                    }
-
-                    val duration = callDurationSeconds
-                    scope.launch {
-                        callHistoryRepository?.logCall(
-                            remoteNumber = remoteNumber,
-                            remoteName = remoteDisplayName,
-                            durationSeconds = duration,
-                            type = callType
-                        )
-                    }
-
-                    hangupCall()
-                }
-            }
-            Call.State.Released -> {
-                currentCall = null
-                stopDurationTimer()
-                releaseAudioFocus()
-                _activeCall.value = null
+            Call.State.End, Call.State.Error, Call.State.Released -> {
+                finalizeCallEnded(call)
             }
             else -> {}
         }
     }
 
-    private fun startDurationTimer() {
+    private fun finalizeCallEnded(call: Call?) {
+        val duration = callDurationSeconds
+        if (currentCall != null || _activeCall.value != null) {
+            logCallRecord(call, duration)
+        }
+        currentCall = null
+        currentRemoteNumber = ""
+        currentRemoteDisplayName = null
+        currentCallDir = null
         stopDurationTimer()
+        releaseAudioFocus()
+        _activeCall.value = null
+    }
+
+    private fun startDurationTimer() {
+        if (durationTimerJob?.isActive == true) return
         callDurationSeconds = 0
+        _activeCall.value = _activeCall.value?.copy(durationSeconds = 0)
         durationTimerJob = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -456,6 +537,7 @@ class SipManager(
         val c = core ?: return
         c.iterate()
 
+        // Sync registration state defensively
         val defaultAcc = c.defaultAccount
         if (defaultAcc != null) {
             val state = defaultAcc.state
@@ -470,11 +552,48 @@ class SipManager(
                 _registrationState.value = RegistrationStatus.Failed("Registration failed")
             }
         }
+
+        // Sync active/incoming call state defensively in case a callback is missed
+        val coreCalls = c.calls
+        if (coreCalls.isEmpty()) {
+            if (currentCall != null || _activeCall.value != null) {
+                Log.i(tag, "Core has 0 active calls; cleaning up stale call state")
+                finalizeCallEnded(currentCall)
+            }
+        } else {
+            val liveCall = c.currentCall ?: coreCalls.firstOrNull()
+            if (liveCall != null) {
+                val liveState = liveCall.state
+                when (liveState) {
+                    Call.State.IncomingReceived -> {
+                        if (_activeCall.value?.state != CallSessionState.IncomingReceived) {
+                            handleCallStateChange(liveCall, liveState)
+                        }
+                    }
+                    Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> {
+                        if (_activeCall.value?.state != CallSessionState.OutgoingRinging) {
+                            handleCallStateChange(liveCall, liveState)
+                        }
+                    }
+                    Call.State.Connected, Call.State.StreamsRunning -> {
+                        if (_activeCall.value?.state != CallSessionState.Connected) {
+                            handleCallStateChange(liveCall, liveState)
+                        }
+                    }
+                    Call.State.End, Call.State.Error, Call.State.Released -> {
+                        if (currentCall != null || _activeCall.value != null) {
+                            handleCallStateChange(liveCall, liveState)
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        }
     }
 
     fun destroy() {
         stopDurationTimer()
-        dtmfTonePlayer.release()
+        DtmfTonePlayer.shared.release()
         core?.stop()
         core = null
     }

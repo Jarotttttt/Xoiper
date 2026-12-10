@@ -1,0 +1,39 @@
+appId: com.xoiper.android.debug
+---
+- launchApp
+- assertVisible: "XOIPER"
+
+# Dial 1212 from Keypad
+- tapOn: "1"
+- tapOn: "2"
+- tapOn: "1"
+- tapOn: "2"
+
+# Tap Big CALL button
+- tapOn: "CALL"
+
+# Verify InCall screen is visible with Caller Info & End Call button
+- assertVisible: "END CALL"
+- assertVisible: "MUTE"
+- assertVisible: "SPEAKER"
+
+# Tap End Call
+- tapOn: "END CALL"
+
+# Verify back on Keypad
+- assertVisible: "CALL"
+
+# Go to Recents tab
+- tapOn: "RECENTS"
+- assertVisible: "RECENTS"
+
+# Tap the call item or redial button in Recents
+- tapOn: "1212"
+
+# Verify InCall screen opens from Recents!
+- assertVisible: "END CALL"
+- assertVisible: "MUTE"
+
+# End Call
+- tapOn: "END CALL"
+- assertVisible: "RECENTS"

@@ -15,9 +15,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
 import com.xoiper.android.core.data.repository.AccountPreferencesRepository
@@ -29,14 +32,26 @@ import com.xoiper.android.ui.navigation.Screen
 
 class MainActivity : ComponentActivity() {
 
+    private var pendingNavigateTo by mutableStateOf<String?>(null)
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         // Permissions handled
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("EXTRA_NAVIGATE_TO")?.let { dest ->
+            pendingNavigateTo = dest
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        pendingNavigateTo = intent.getStringExtra("EXTRA_NAVIGATE_TO")
 
         // Launch persistent SIP background service
         SipForegroundService.start(this)
@@ -66,6 +81,16 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val navController = rememberNavController()
+
+                    LaunchedEffect(pendingNavigateTo) {
+                        if (pendingNavigateTo == "incall") {
+                            navController.navigate(Screen.InCall.route) {
+                                launchSingleTop = true
+                            }
+                            pendingNavigateTo = null
+                        }
+                    }
+
                     AppNavigation(
                         navController = navController,
                         startDestination = startDestination
