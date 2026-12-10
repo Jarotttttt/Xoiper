@@ -12,10 +12,10 @@ class SipStateTest {
     @Test
     fun testRegistrationStatusText() {
         val ok = RegistrationStatus.Ok("101@sip.pbx.com")
-        assertEquals("● 101@sip.pbx.com", ok.displayLabel)
+        assertEquals("101@sip.pbx.com", ok.displayLabel)
 
         val failed = RegistrationStatus.Failed("Bad credentials")
-        assertEquals("● FAILED: Bad credentials", failed.displayLabel)
+        assertEquals("FAILED: Bad credentials", failed.displayLabel)
     }
 
     @Test

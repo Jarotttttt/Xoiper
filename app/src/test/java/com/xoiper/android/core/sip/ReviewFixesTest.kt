@@ -12,10 +12,10 @@ class ReviewFixesTest {
     @Test
     fun testRegistrationStatusFailedDetailedMessage() {
         val failed = RegistrationStatus.Failed("401 Unauthorized")
-        assertEquals("● FAILED: 401 Unauthorized", failed.displayLabel)
+        assertEquals("FAILED: 401 Unauthorized", failed.displayLabel)
 
         val genericFailed = RegistrationStatus.Failed("")
-        assertEquals("● FAILED", genericFailed.displayLabel)
+        assertEquals("FAILED", genericFailed.displayLabel)
     }
 
     @Test
